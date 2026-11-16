@@ -80,11 +80,36 @@ def health():
 @app.post("/kv")
 def put(item: KV):
     _bump("put")
-    if item.ttl is not None and item.ttl <= 0:
+    return _store_value(item.key, item.value, item.ttl)
+
+
+@app.put("/kv/{key}")
+def put_alias(key: str, body: dict):
+    """Alias for POST /kv: store ``body["value"]`` under the path's key.
+
+    Accepts an optional ``ttl`` in the body (same semantics as POST /kv:
+    positive integer seconds, omitted = permanent). The path parameter is
+    authoritative for the key — a ``key`` field in the body is ignored, which
+    is the point of the alias (the client names the resource in the URL and
+    the body carries only the payload). Missing or malformed value/ttl
+    fields fail with the same 422 shape as POST /kv.
+    """
+    _bump("put")
+    if "value" not in body:
+        raise HTTPException(status_code=422, detail='body must contain a "value" field')
+    ttl = body.get("ttl")
+    if ttl is not None and (not isinstance(ttl, int) or isinstance(ttl, bool) or ttl <= 0):
         raise HTTPException(status_code=422, detail="ttl must be a positive integer (seconds)")
-    expires_at = _now() + item.ttl if item.ttl is not None else None
-    _store[item.key] = (item.value, expires_at)
-    return {"stored": item.key, "ttl": item.ttl}
+    return _store_value(key, body["value"], ttl)
+
+
+def _store_value(key: str, value: Any, ttl: Optional[int]) -> dict:
+    """Shared write path for POST /kv and PUT /kv/{key}: validate ttl, set expiry, store."""
+    if ttl is not None and ttl <= 0:
+        raise HTTPException(status_code=422, detail="ttl must be a positive integer (seconds)")
+    expires_at = _now() + ttl if ttl is not None else None
+    _store[key] = (value, expires_at)
+    return {"stored": key, "ttl": ttl}
 
 
 @app.get("/kv")
