@@ -182,3 +182,35 @@ def stats():
         "total_ops": _ops_total,
         "ops_by_kind": dict(sorted(_ops_by_kind.items())),
     }
+
+
+@app.get("/metrics", include_in_schema=True)
+def metrics():
+    """Prometheus text-format exposition: op counters + store size.
+
+    Rendered by hand (no prometheus_client dependency): counters share the
+    ``tiny_kv_`` prefix, and each kv op kind gets its own series with a
+    ``kind`` label — kinds that never happened are omitted rather than
+    exported as zero. ``items`` is exposed as a gauge after purging expired
+    entries, same value /stats reports. Content type is the standard
+    ``text/plain; version=0.0.4; charset=utf-8`` so promtool and the
+    Prometheus scraper both accept it.
+    """
+    _purge_expired()
+    lines = [
+        "# HELP tiny_kv_requests_total kv operations since boot",
+        "# TYPE tiny_kv_requests_total counter",
+    ]
+    for kind in sorted(_ops_by_kind):
+        lines.append(f'tiny_kv_requests_total{{kind="{kind}"}} {_ops_by_kind[kind]}')
+    if _ops_total:
+        lines.append(f"tiny_kv_requests_total {_ops_total}")
+    lines += [
+        "# HELP tiny_kv_items store entries currently held",
+        "# TYPE tiny_kv_items gauge",
+        f"tiny_kv_items {len(_store)}",
+    ]
+    return Response(
+        content="\n".join(lines) + "\n",
+        media_type="text/plain; version=0.0.4; charset=utf-8",
+    )
