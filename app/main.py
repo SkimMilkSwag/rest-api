@@ -120,13 +120,20 @@ def list_kv():
     return {"keys": list(_store.keys())}
 
 
-@app.get("/kv/{key}")
-def get(key: str, raw: bool = Query(False, description="return the bare value as JSON without the {\"key\",\"value\"} wrapper (for scripting)")):
+@app.get("/kv/{key}", include_in_schema=True)
+def get(key: str, raw: bool = Query(False, description="return the bare value as JSON without the {\"key\",\"value\"} wrapper (for scripting)"), ttl_only: bool = Query(False, description="return only the remaining ttl in seconds ({\"key\":...,\"ttl\":...}); 404 if missing or expired")):
     _bump("get")
     _purge_expired()
     if key not in _store:
         raise HTTPException(status_code=404, detail="key not found")
     value, expires_at = _store[key]
+    if ttl_only:
+        # Remaining-time probe: the value is omitted on purpose (cheap poll
+        # for cache clients that only need to know how long a key lives).
+        # Permanent entries have no deadline, so ttl is null.
+        out = {"key": key}
+        out["ttl"] = None if expires_at is None else max(0.0, expires_at - _now())
+        return out
     if raw:
         # The body IS the value — JSON-encoded (strings stay quoted), so
         # `curl ...?raw=1 | jq` parses straight to it. No wrapper, no ttl.
