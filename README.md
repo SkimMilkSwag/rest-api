@@ -26,6 +26,9 @@ curl localhost:8000/kv
 
 # bare value, no {"key","value"} wrapper — handy for piping into jq/scripts
 curl 'localhost:8000/kv/a?raw=1'
+
+# remaining ttl only (no value) — cheap poll for cache clients
+curl 'localhost:8000/kv/session?ttl_only=1'
 ```
 
 ### Bare-value reads (`?raw=1`)
@@ -35,6 +38,13 @@ the `{"key": ..., "value": ...}` wrapper (and no `ttl` field) — so
 `curl 'localhost:8000/kv/a?raw=1' | jq .` parses straight to the value.
 Strings stay quoted (they're JSON), objects and arrays pass through
 unchanged, and a missing/expired key still 404s as usual.
+
+### Remaining-time probes (`?ttl_only=1`)
+
+`GET /kv/{key}?ttl_only=1` returns only `{"key": ..., "ttl": ...}` — the
+value is omitted on purpose, so polling how long a key lives costs nothing
+on big payloads. The ttl is seconds remaining (float); permanent entries
+report `"ttl": null`. Missing or expired keys 404 like any other GET.
 
 ### Request ids (`X-Request-Id`)
 
