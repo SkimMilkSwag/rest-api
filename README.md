@@ -15,6 +15,9 @@ Then hit it:
 
 ```bash
 curl localhost:8000/health
+
+# deep check: counts every entry as-is (expired included), no purge side effect
+curl 'localhost:8000/health?deep=1'
 curl -X POST localhost:8000/kv -H 'Content-Type: application/json' -d '{"key":"a","value":"1"}'
 curl localhost:8000/kv/a
 
@@ -98,7 +101,7 @@ python -m pytest tests/ -v
 
 | Method | Path        | Description                     |
 |--------|-------------|---------------------------------|
-| GET    | /health     | service status                  |
+| GET    | /health     | service status (`?deep=1`: read-only store probe) |
 | POST   | /kv         | store key/value (optional ttl)  |
 | GET    | /kv         | list stored keys                |
 | GET    | /kv/{key}   | fetch a value                   |
