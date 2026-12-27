@@ -72,7 +72,12 @@ def _purge_expired():
 
 
 @app.get("/health")
-def health():
+def health(deep: bool = Query(False, description="ping the store too: report items without purging expired entries (read-only probe)")):
+    if deep:
+        # Read-only liveness probe: count every entry as-is, including any
+        # whose ttl has elapsed — no purge side effect, so a deep check never
+        # mutates the store the way a normal read would.
+        return {"status": "ok", "items": len(_store), "deep": True}
     _purge_expired()
     return {"status": "ok", "items": len(_store)}
 
