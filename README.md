@@ -34,6 +34,23 @@ curl 'localhost:8000/kv/a?raw=1'
 curl 'localhost:8000/kv/session?ttl_only=1'
 ```
 
+### Admin reset (`POST /reset`)
+
+`POST /reset` wipes the store and zeroes the op counters — a known-empty
+starting state for tests and fresh deploys. It is gated behind the module-level
+`RESET_ENABLED` flag (off by default): with the flag off the endpoint answers
+403, so a deployed service never exposes the destructive call by accident.
+Tests flip it via `monkeypatch.setattr(m, "RESET_ENABLED", True)`.
+
+```python
+import app.main as m
+m.RESET_ENABLED = True   # or set it before importing in a dev script
+```
+
+The reset itself is *not* counted as an op (the counters are being zeroed —
+counting the zeroing would defeat the point), and the rate limiter keeps its
+own state untouched.
+
 ### Bare-value reads (`?raw=1`)
 
 `GET /kv/{key}?raw=1` returns just the stored value, JSON-encoded, without
@@ -107,6 +124,7 @@ python -m pytest tests/ -v
 | GET    | /kv/{key}   | fetch a value                   |
 | PATCH  | /kv/{key}   | shallow-merge into an object    |
 | DELETE | /kv/{key}   | remove a key                    |
+| POST   | /reset      | admin: wipe store + counters (gated by `RESET_ENABLED`) |
 | GET    | /stats      | store size + op counters        |
 
 Every request is rate-limited per client IP (20 req / 60 s sliding window);
