@@ -14,6 +14,11 @@ from app.requestid import RequestIdMiddleware
 
 app = FastAPI(title="tiny-kv", version="0.1.0")
 
+# Admin endpoints (POST /reset) are gated behind this module flag: off by
+# default so a deployed service never exposes the destructive reset, on in
+# tests (which flip it via monkeypatch) and wherever a dev box wants it.
+RESET_ENABLED = False
+
 # sliding-window rate limiter: 20 requests / 60s per client IP; /health is
 # exempt so health probes don't flap. Tests replace this instance via the
 # module-level `limiter` global below.
@@ -183,6 +188,27 @@ def patch(key: str, body: dict):
     merged = {**value, **body}  # shallow: body wins on key conflicts, nested replaced
     _store[key] = (merged, expires_at)
     return {"key": key, "value": merged}
+
+
+@app.post("/reset")
+def reset():
+    """Admin: clear the store and zero the op counters (gated by RESET_ENABLED).
+
+    The destructive half of a dev/test boot: every entry is dropped and the
+    ``/stats`` + ``/metrics`` counters start from zero, so a test run or a
+    fresh deploy starts from a known-empty state. Gated behind the module-level
+    ``RESET_ENABLED`` flag (off by default): with the flag off the endpoint
+    answers 403 instead of wiping, so a deployed service never exposes it by
+    accident. The reset itself is NOT counted as an op — the counters are
+    being zeroed, and counting the zeroing would defeat the point.
+    """
+    if not RESET_ENABLED:
+        raise HTTPException(status_code=403, detail="reset disabled (set RESET_ENABLED to enable)")
+    global _ops_total, _ops_by_kind
+    _store.clear()
+    _ops_total = 0
+    _ops_by_kind = {}
+    return {"reset": True, "items": 0}
 
 
 @app.get("/stats")
